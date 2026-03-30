@@ -1,0 +1,187 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum UserRole {
+  ADMIN
+  TEACHER
+  STUDENT
+}
+
+enum ClassShift {
+  MORNING
+  AFTERNOON
+  NIGHT
+}
+
+enum LessonStatus {
+  OPEN
+  CLOSED
+}
+
+enum AttendanceRecordType {
+  CHECKIN
+  MANUAL
+}
+
+enum AttendanceStatus {
+  PENDING
+  PRESENT
+  ABSENT
+  JUSTIFIED
+}
+
+enum JustificationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model User {
+  id           Int      @id @default(autoincrement())
+  fullName     String
+  email        String   @unique
+  passwordHash String?
+  role         UserRole
+  createdAt    DateTime @default(now())
+
+  student Student?
+  teacher Teacher?
+}
+
+model Student {
+  id                 Int    @id
+  user               User   @relation(fields: [id], references: [id])
+  registrationNumber String @unique
+  courseId           Int
+  currentSemester    Int
+
+  course            Course              @relation(fields: [courseId], references: [id])
+  enrollments       StudentEnrollment[]
+  attendanceRecords Attendance[]
+  devices           StudentDevice[]
+}
+
+model Teacher {
+  id           Int     @id
+  user         User    @relation(fields: [id], references: [id])
+  siapeCode    String? @unique
+  teachingArea String?
+
+  classSubjects     ClassSubject[]
+  justifiedAbsences AbsenceJustification[] @relation("JustificationReviewer")
+}
+
+model Course {
+  id   Int    @id @default(autoincrement())
+  name String @unique
+
+  classes  Class[]
+  students Student[]
+}
+
+model Class {
+  id       Int        @id @default(autoincrement())
+  courseId Int
+  semester String
+  shift    ClassShift
+
+  course        Course              @relation(fields: [courseId], references: [id])
+  classSubjects ClassSubject[]
+
+  @@unique([courseId, semester, shift])
+}
+
+model Subject {
+  id       Int    @id @default(autoincrement())
+  name     String @unique
+  workload Int
+
+  classSubjects ClassSubject[]
+}
+
+model ClassSubject {
+  id        Int @id @default(autoincrement())
+  classId   Int
+  subjectId Int
+  teacherId Int
+
+  class   Class    @relation(fields: [classId], references: [id])
+  subject Subject  @relation(fields: [subjectId], references: [id])
+  teacher Teacher  @relation(fields: [teacherId], references: [id])
+  lessons Lesson[]
+  enrollments StudentEnrollment[]
+
+  @@unique([classId, subjectId, teacherId])
+}
+
+model StudentEnrollment {
+  id             Int      @id @default(autoincrement())
+  studentId      Int
+  classSubjectId Int
+  enrollmentDate DateTime @default(now())
+
+  student      Student      @relation(fields: [studentId], references: [id])
+  classSubject ClassSubject @relation(fields: [classSubjectId], references: [id])
+
+  @@unique([studentId, classSubjectId])
+}
+
+model Lesson {
+  id             Int          @id @default(autoincrement())
+  classSubjectId Int
+  date           DateTime
+  startTime      DateTime
+  endTime        DateTime
+  status         LessonStatus @default(OPEN)
+
+  classSubject      ClassSubject @relation(fields: [classSubjectId], references: [id])
+  attendanceRecords Attendance[]
+}
+
+model Attendance {
+  id         Int                  @id @default(autoincrement())
+  studentId  Int
+  lessonId   Int
+  recordType AttendanceRecordType
+  recordTime DateTime             @default(now())
+  status     AttendanceStatus
+  deviceId   String?
+
+  student       Student               @relation(fields: [studentId], references: [id])
+  lesson        Lesson                @relation(fields: [lessonId], references: [id])
+  justification AbsenceJustification?
+
+  @@unique([studentId, lessonId])
+}
+
+model AbsenceJustification {
+  id                  Int                 @id @default(autoincrement())
+  attendanceId        Int                 @unique
+  reason              String
+  attachmentUrl       String?
+  status              JustificationStatus @default(PENDING)
+  submittedAt         DateTime            @default(now())
+  reviewedByTeacherId Int?
+
+  attendance        Attendance @relation(fields: [attendanceId], references: [id])
+  reviewedByTeacher Teacher?   @relation("JustificationReviewer", fields: [reviewedByTeacherId], references: [id])
+}
+
+model StudentDevice {
+  id           Int      @id @default(autoincrement())
+  studentId    Int
+  deviceHash   String
+  registeredAt DateTime @default(now())
+  isActive     Boolean  @default(true)
+
+  student Student @relation(fields: [studentId], references: [id])
+
+  @@unique([studentId, deviceHash])
+  @@index([studentId])
+}
